@@ -2,6 +2,11 @@
 *.pdf
 *.json
 
+# Local environment secrets & host addresses (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
 .agent/
 
 # Python bytecode & caches
