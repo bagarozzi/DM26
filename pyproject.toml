@@ -1,0 +1,137 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "homelab-chores-agent"
+version = "0.1.0"
+description = "Model-agnostic AIOps & homelab maintenance agent (LLM-Wiki, Milvus RAG, guardrailed FastMCP)"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+
+# Core dependencies ONLY: lightweight enough for the 16 GB RAM Ubuntu homelab
+dependencies = [
+    "fastmcp>=2.0.0",
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0.2",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+# Vector RAG pipeline & Milvus Lite local index
+rag = [
+    "pymilvus[milvus-lite]>=2.5.0",
+    "langchain-milvus>=0.1.7",
+    "langchain-text-splitters>=0.3.0",
+    "langchain-huggingface>=0.1.2",
+    "sentence-transformers>=3.3.0",
+]
+
+# Swappable agent harness (Colab LangGraph + MCP adapter + multi-provider router)
+harness = [
+    "langgraph>=0.2.50",
+    "langchain-core>=0.3.20",
+    "langchain-mcp-adapters>=0.1.0",
+    "litellm>=1.55.0",
+]
+
+# Evaluation, ablations, and report plotting
+eval = [
+    "ragas>=0.2.0",
+    "scikit-learn>=1.5.0",
+    "pandas>=2.2.0",
+    "matplotlib>=3.9.0",
+]
+
+# GPU QLoRA fine-tuning (Colab T4 only — see note on torch/unsloth below)
+train = [
+    "unsloth",
+    "trl>=0.12.0",
+    "bitsandbytes>=0.45.0",
+    "peft>=0.14.0",
+    "datasets>=3.1.0",
+    "accelerate>=1.2.0",
+]
+
+# Convenience bundle for CPU-only dev/testing without GPU libraries
+all-cpu = [
+    "homelab-chores-agent[rag,harness,eval]",
+]
+
+[project.scripts]
+homelab-mcp = "chores.mcp.server:main"
+homelab-index = "choreles uns.knowledge.rag_indexer:main"
+homelab-eval = "chores.eval.runner:main"
+
+# PEP 735 dev tools (used by CI & local development, never installed in prod)
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "pre-commit>=4.0.0",
+    "nbstripout>=0.8.0",
+    "types-pyyaml>=6.0.12",
+]
+
+# --- Packaging ---
+[tool.hatch.build.targets.wheel]
+packages = ["src/chores"]
+
+# --- Linting & Formatting (Ruff) ---
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["notebooks", "knowledge/rag_src", "artifacts"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "S",   # flake8-bandit (security checks — useful for MCP server)
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "S101", # allow assert statements in tests (or move to per-file-ignores)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106"]
+
+# --- Static Type Checking (Mypy) ---
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unused_configs = true
+mypy_path = "src"
+
+# ML/RAG libraries often ship without full type stubs; keep strictness on your MCP code
+[[tool.mypy.overrides]]
+module = [
+    "pymilvus.*",
+    "langchain_milvus.*",
+    "sentence_transformers.*",
+    "unsloth.*",
+    "trl.*",
+    "ragas.*",
+    "litellm.*",
+]
+ignore_missing_imports = true
+
+# --- Testing (Pytest) ---
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers --cov=chores --cov-report=term-missing"
+markers = [
+    "unit: fast deterministic tests (policy gate, log budgeter, schemas)",
+    "rag: tests requiring the local Milvus Lite DB or embeddings",
+    "gpu: slow tests requiring a CUDA GPU",
+]
