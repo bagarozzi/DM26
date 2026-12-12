@@ -1,7 +1,23 @@
 *.csv
-
 *.pdf
-
 *.json
 
 .agent/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments & build artifacts
+.venv/
+build/
+dist/
+*.egg-info/
+
+# Tooling caches (pytest, mypy, ruff, coverage)
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
