@@ -13,6 +13,7 @@ The project is developed with the intention of using it with other, more powerfu
 # Workflow
 The workflow is based on developing one feature at a time, assisting the engineer prompt by prompt. 
 Check out the [TODO](./TODO.md) to track the project's status and features.
+Check out the [README](./README.md) to grasp the idea of the project and it's structure, always respect it. 
 
 # Version control instructions
 Git is used as DVCS.
