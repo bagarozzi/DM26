@@ -10,8 +10,26 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import Path
+from typing import Any
 
-from chores.mcp.config import DEFAULT_REPO_ROOT, PolicyConfig
+from chores.mcp.config import DEFAULT_REPO_ROOT, DockerInspectSection, PolicyConfig
+
+# Strict character allowlists prevent CLI flag injection (leading '-') and LogQL breakout
+# when using blacklist-based policies for systemd, Docker, and Loki.
+_SYSTEMD_UNIT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9@_.:-]{0,127}$")
+_DOCKER_CONTAINER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+_LOKI_SERVICE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+
+_SYSTEMD_UNIT_SUFFIXES: tuple[str, ...] = (
+    ".service",
+    ".socket",
+    ".timer",
+    ".target",
+    ".mount",
+    ".path",
+    ".slice",
+    ".scope",
+)
 
 
 class PolicyViolation(Exception):
@@ -19,7 +37,7 @@ class PolicyViolation(Exception):
 
 
 class PolicyGate:
-    """Enforces read-only allowlists, path jails, query caps, and output budgets."""
+    """Enforces read-only blacklists/allowlists, path jails, query caps, and output budgets."""
 
     def __init__(self, config: PolicyConfig, *, repo_root: Path = DEFAULT_REPO_ROOT) -> None:
         self.config = config
@@ -35,6 +53,14 @@ class PolicyGate:
     @property
     def allowed_roots(self) -> tuple[Path, ...]:
         return self._resolved_roots
+
+    @staticmethod
+    def _matches_any_pattern(value: str, patterns: tuple[str, ...]) -> str | None:
+        value_lower = value.lower()
+        for pattern in patterns:
+            if fnmatch.fnmatchcase(value_lower, pattern.lower()):
+                return pattern
+        return None
 
     def _matches_denied_glob(self, candidate: Path) -> str | None:
         posix_lower = candidate.as_posix().lower()
@@ -123,13 +149,75 @@ class PolicyGate:
         return visible[:cap], omitted
 
     def validate_service(self, service: str) -> str:
-        """Verify ``service`` is allowlisted and return its mapped systemd unit name."""
-        allowed = self.config.services.allowed
-        if service not in allowed:
+        """Validate a systemd unit name using syntax checks + ``systemd.denied_units`` blacklist."""
+        cleaned = service.strip()
+        if not cleaned or not _SYSTEMD_UNIT_RE.match(cleaned):
             raise PolicyViolation(
-                f"Service '{service}' is not allowlisted. Allowed services: {list(allowed)}."
+                f"Invalid systemd unit name '{service}'. "
+                "Use alphanumeric unit names (e.g. 'alloy.service' or 'nut-monitor')."
             )
-        return self.config.services.systemd_units.get(service, f"{service}.service")
+
+        unit_name = (
+            cleaned
+            if cleaned.endswith(_SYSTEMD_UNIT_SUFFIXES)
+            else f"{cleaned}.service"
+        )
+        base_name = unit_name.removesuffix(".service")
+
+        denied = self.config.systemd.denied_units
+        for candidate in (cleaned, unit_name, base_name):
+            if matched := self._matches_any_pattern(candidate, denied):
+                raise PolicyViolation(
+                    f"Systemd unit '{cleaned}' is blacklisted by policy (matches '{matched}')."
+                )
+        return unit_name
+
+    def is_docker_container_denied(self, container: str) -> bool:
+        """Return True if ``container`` matches ``docker.denied_containers``."""
+        cleaned = container.strip().lstrip("/")
+        return self._matches_any_pattern(cleaned, self.config.docker.denied_containers) is not None
+
+    def validate_docker_service(self, container: str) -> str:
+        """Validate a Docker container name/ID against syntax rules and the Docker blacklist."""
+        cleaned = container.strip().lstrip("/")
+        if not cleaned or not _DOCKER_CONTAINER_RE.match(cleaned):
+            raise PolicyViolation(
+                f"Invalid Docker container name '{container}'. "
+                "Container names must start with an alphanumeric character and contain only "
+                "[a-zA-Z0-9_.-]."
+            )
+
+        if matched := self._matches_any_pattern(cleaned, self.config.docker.denied_containers):
+            raise PolicyViolation(
+                f"Docker container '{cleaned}' is blacklisted by policy (matches '{matched}')."
+            )
+        return cleaned
+
+    def filter_docker_entries(
+        self,
+        entries: list[dict[str, Any]],
+        *,
+        name_key: str,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Hide blacklisted Docker containers and cap results to ``docker.max_containers``."""
+        visible = [
+            item
+            for item in entries
+            if not self.is_docker_container_denied(str(item.get(name_key, "")))
+        ]
+        cap = self.config.docker.max_containers
+        omitted = max(0, len(visible) - cap)
+        return visible[:cap], omitted
+
+    def validate_docker_inspect_section(self, section: str) -> DockerInspectSection:
+        cleaned = section.strip().lower()
+        try:
+            return DockerInspectSection(cleaned)
+        except ValueError as exc:
+            allowed = [member.value for member in DockerInspectSection]
+            raise PolicyViolation(
+                f"Invalid inspect section '{section}'. Allowed sections: {allowed}."
+            ) from exc
 
     def _check_forbidden_query(self, value: str, field_name: str) -> None:
         for pattern in self.config.telemetry.forbidden_query_patterns:
@@ -139,8 +227,23 @@ class PolicyGate:
                     "Remove shell/control characters and retry."
                 )
 
-    def validate_loki_query(self, service: str, logql_filter: str, minutes: int) -> None:
-        self.validate_service(service)
+    def validate_loki_query(self, service: str, logql_filter: str, minutes: int) -> str:
+        cleaned_service = service.strip()
+        if not cleaned_service or not _LOKI_SERVICE_RE.match(cleaned_service):
+            raise PolicyViolation(
+                f"Invalid Loki service label '{service}'. "
+                "Use alphanumeric characters, '_', '.', or '-' only."
+            )
+
+        combined_blacklist = (
+            self.config.docker.denied_containers + self.config.telemetry.denied_loki_services
+        )
+        if matched := self._matches_any_pattern(cleaned_service, combined_blacklist):
+            raise PolicyViolation(
+                f"Loki logs for '{cleaned_service}' are blacklisted by policy "
+                f"(matches '{matched}')."
+            )
+
         max_minutes = self.config.telemetry.max_loki_minutes
         if minutes < 1 or minutes > max_minutes:
             raise PolicyViolation(
@@ -150,6 +253,7 @@ class PolicyGate:
         if len(logql_filter) > 512:
             raise PolicyViolation("logql_filter exceeds 512 characters. Narrow the filter.")
         self._check_forbidden_query(logql_filter, "logql_filter")
+        return cleaned_service
 
     def validate_promql(self, promql: str) -> str:
         cleaned = promql.strip()
