@@ -62,11 +62,17 @@ class Settings(BaseModel):
         return path if path.is_absolute() else (repo_root / path).resolve()
 
 
-class ServicesPolicy(BaseModel):
+class SystemdPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    allowed: tuple[str, ...]
-    systemd_units: dict[str, str] = Field(default_factory=dict)
+    denied_units: tuple[str, ...] = ()
+
+
+class DockerPolicy(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    denied_containers: tuple[str, ...] = ()
+    max_containers: int = Field(default=50, ge=1, le=500)
     vpn_blocked: tuple[str, ...] = ()
 
 
@@ -82,6 +88,7 @@ class FilesystemPolicy(BaseModel):
 class TelemetryPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    denied_loki_services: tuple[str, ...] = ()
     max_loki_minutes: int = Field(default=1440, ge=1, le=10080)
     max_loki_entries: int = Field(default=200, ge=1, le=2000)
     max_output_chars: int = Field(default=6000, ge=256, le=50000)
@@ -107,7 +114,8 @@ class PolicyConfig(BaseModel):
 
     version: int = Field(ge=1)
     mode: Literal["read_only"] = "read_only"
-    services: ServicesPolicy
+    systemd: SystemdPolicy = Field(default_factory=SystemdPolicy)
+    docker: DockerPolicy = Field(default_factory=DockerPolicy)
     filesystem: FilesystemPolicy
     telemetry: TelemetryPolicy = Field(default_factory=TelemetryPolicy)
     zfs: ZfsPolicy = Field(default_factory=ZfsPolicy)

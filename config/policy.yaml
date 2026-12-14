@@ -4,24 +4,16 @@
 version: 1
 mode: read_only
 
-services:
-  allowed:
-    - immich
-    - jellyfin
-    - homeassistant
-    - esphome
-    - alloy
-    - wg-easy
-    - nut
-  # Optional mapping from logical service name to systemd unit name (defaults to "<service>.service")
-  systemd_units:
-    alloy: alloy.service
-    nut: nut-monitor.service
-    immich: immich.service
-    jellyfin: jellyfin.service
-    homeassistant: homeassistant.service
-    esphome: esphome.service
-    wg-easy: wg-easy.service
+# Systemd inspection is read-only (systemctl status). All valid unit names are allowed
+# unless explicitly blacklisted below (supports glob patterns, e.g. "secret-*").
+systemd:
+  denied_units: []
+
+# Docker inspection uses a blacklist so newly deployed containers work automatically.
+# Blacklisted containers are hidden from list/stats, blocked from inspect, and blocked in Loki.
+docker:
+  denied_containers: []
+  max_containers: 50
   vpn_blocked:
     - wg-easy
 
@@ -44,6 +36,7 @@ filesystem:
   max_file_lines: 150
 
 telemetry:
+  denied_loki_services: []
   max_loki_minutes: 1440    # 24h hard cap
   max_loki_entries: 200
   max_output_chars: 6000    # protects small-LLM context windows
