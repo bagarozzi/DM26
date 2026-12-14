@@ -1,0 +1,69 @@
+# Neuro-Symbolic Read-Only Policy for Homelab-Chores MCP Server.
+# Enforced deterministically in Python (src/chores/mcp/policy_gate.py) before any tool executes.
+
+version: 1
+mode: read_only
+
+services:
+  allowed:
+    - immich
+    - jellyfin
+    - homeassistant
+    - esphome
+    - alloy
+    - wg-easy
+    - nut
+  # Optional mapping from logical service name to systemd unit name (defaults to "<service>.service")
+  systemd_units:
+    alloy: alloy.service
+    nut: nut-monitor.service
+    immich: immich.service
+    jellyfin: jellyfin.service
+    homeassistant: homeassistant.service
+    esphome: esphome.service
+    wg-easy: wg-easy.service
+  vpn_blocked:
+    - wg-easy
+
+filesystem:
+  # Paths readable by list_homelab_dir / read_homelab_file (relative paths resolve from repo root)
+  allowed_roots:
+    - knowledge/raw
+    - /opt/homelab
+    - /etc/alloy
+  # Blocked even when inside allowed_roots
+  denied_globs:
+    - "**/.env*"
+    - "**/*.key"
+    - "**/*.pem"
+    - "**/*secret*"
+    - "**/*token*"
+    - "**/id_rsa*"
+    - "**/id_ed25519*"
+  max_dir_entries: 100
+  max_file_lines: 150
+
+telemetry:
+  max_loki_minutes: 1440    # 24h hard cap
+  max_loki_entries: 200
+  max_output_chars: 6000    # protects small-LLM context windows
+  max_rag_top_k: 6
+  command_timeout_sec: 10
+  forbidden_query_patterns:
+    - ";"
+    - "`"
+    - "$("
+    - "&&"
+    - "||"
+    - "\n"
+    - "\r"
+
+zfs:
+  allowed_pools:
+    - pool
+
+redaction:
+  patterns:
+    - '(?i)(api[_-]?key|token|password|passwd|secret)\s*[:=]\s*["'']?[^\s"''`,;]+'
+    - '(?i)authorization\s*:\s*bearer\s+\S+'
+    - '-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'
