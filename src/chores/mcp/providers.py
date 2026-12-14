@@ -352,7 +352,7 @@ class LiveHomelabProvider(_BaseOpsProvider):
     def check_zfs_status(self, pool: str) -> str:
         status_out = self._run_readonly_cmd(["zpool", "status", pool])
         list_out = self._run_readonly_cmd(
-            ["zfs", "list", "-H", "-o", "name,used,avail,refer,mountpoint", pool]
+            ["zfs", "list", "-r", "-H", "-o", "name,used,avail,refer,mountpoint", pool]
         )
         return f"=== zpool status {pool} ===\n{status_out}\n\n=== zfs list {pool} ===\n{list_out}"
 
