@@ -344,8 +344,8 @@ async def test_fastmcp_server_exposes_and_guards_all_8_tools(tmp_path: Path) -> 
 
     async with Client(server) as mcp_client:
         tools = await mcp_client.list_tools()
-        tool_names = {t.name for t in tools}
-        assert tool_names == {
+        tools_by_name = {t.name: t for t in tools}
+        assert set(tools_by_name) == {
             "read_wiki_page",
             "search_tool_docs",
             "list_homelab_dir",
@@ -356,8 +356,26 @@ async def test_fastmcp_server_exposes_and_guards_all_8_tools(tmp_path: Path) -> 
             "check_zfs_status",
         }
 
+        # Verify dynamic JSON Schema enums match policy.yaml (no static Literal drift)
+        expected_services = ["immich", "jellyfin", "alloy", "wg-easy", "nut"]
+        assert (
+            tools_by_name["check_service_status"].input_schema["properties"]["service"]["enum"]
+            == expected_services
+        )
+        assert (
+            tools_by_name["query_loki_logs"].input_schema["properties"]["service"]["enum"]
+            == expected_services
+        )
+        assert tools_by_name["check_zfs_status"].input_schema["properties"]["pool"]["enum"] == [
+            "tank"
+        ]
+
         def _text(result: Any) -> str:
             return str(result.content[0].text)
+
+        assert "PolicyError:" in _text(
+            await mcp_client.call_tool("check_service_status", {"service": "postgres"})
+        )
 
         assert "Homelab Wiki Index" in _text(
             await mcp_client.call_tool("read_wiki_page", {"page_path": "index.md"})
