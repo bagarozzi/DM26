@@ -8,9 +8,10 @@ Runs live on the Ubuntu homelab server (via ``stdio`` for local Antigravity/Clau
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated
 
 from fastmcp import FastMCP
+from pydantic import Field
 
 from chores.mcp.config import (
     DEFAULT_REPO_ROOT,
@@ -21,16 +22,6 @@ from chores.mcp.config import (
 )
 from chores.mcp.policy_gate import PolicyGate, PolicyViolation
 from chores.mcp.providers import OpsProvider, create_provider
-
-ServiceName = Literal[
-    "immich",
-    "jellyfin",
-    "homeassistant",
-    "esphome",
-    "alloy",
-    "wg-easy",
-    "nut",
-]
 
 
 def create_server(
@@ -47,6 +38,25 @@ def create_server(
     gate = PolicyGate(pol, repo_root=resolved_root)
     backend = provider or create_provider(cfg, pol, repo_root=resolved_root)
     wiki_root = cfg.resolve_path(cfg.paths.wiki_dir, resolved_root)
+
+    allowed_services = list(pol.services.allowed)
+    service_param = Annotated[
+        str,
+        Field(
+            description=f"Allowlisted homelab service ({', '.join(allowed_services)}).",
+            json_schema_extra={"enum": allowed_services},
+        ),
+    ]
+
+    allowed_pools = list(pol.zfs.allowed_pools)
+    default_pool = allowed_pools[0] if allowed_pools else "tank"
+    pool_param = Annotated[
+        str,
+        Field(
+            description=f"Allowlisted ZFS pool ({', '.join(allowed_pools)}).",
+            json_schema_extra={"enum": allowed_pools},
+        ),
+    ]
 
     server = FastMCP("homelab-chores")
 
@@ -118,8 +128,7 @@ def create_server(
             return f"FilesystemError: {err}"
         return gate.sanitize_and_budget(raw_text)
 
-    @server.tool
-    def check_service_status(service: ServiceName) -> str:
+    def check_service_status(service: str) -> str:
         """Return read-only systemd service status for an allowlisted homelab service."""
         try:
             unit_name = gate.validate_service(service)
@@ -127,12 +136,14 @@ def create_server(
             return f"PolicyError: {err}"
         return gate.sanitize_and_budget(backend.check_service_status(service, unit_name))
 
+    check_service_status.__annotations__["service"] = service_param
+    server.tool(check_service_status)
+
     # ------------------------------------------------------------------
     # Observability & Storage Tools (Layer 2B)
     # ------------------------------------------------------------------
-    @server.tool
     def query_loki_logs(
-        service: ServiceName,
+        service: str,
         logql_filter: str = "",
         minutes: int = 30,
     ) -> str:
@@ -149,6 +160,9 @@ def create_server(
         )
         return gate.sanitize_and_budget(raw_logs)
 
+    query_loki_logs.__annotations__["service"] = service_param
+    server.tool(query_loki_logs)
+
     @server.tool
     def query_prometheus(promql: str) -> str:
         """Run a read-only instant PromQL query against Prometheus (RAM, ZFS ARC, CPU, UPS)."""
@@ -158,14 +172,16 @@ def create_server(
             return f"PolicyError: {err}"
         return gate.sanitize_and_budget(backend.query_prometheus(safe_query))
 
-    @server.tool
-    def check_zfs_status(pool: str = "tank") -> str:
+    def check_zfs_status(pool: str = default_pool) -> str:
         """Return read-only zpool status and zfs dataset usage for an allowlisted ZFS pool."""
         try:
             safe_pool = gate.validate_zfs_pool(pool)
         except PolicyViolation as err:
             return f"PolicyError: {err}"
         return gate.sanitize_and_budget(backend.check_zfs_status(safe_pool))
+
+    check_zfs_status.__annotations__["pool"] = pool_param
+    server.tool(check_zfs_status)
 
     return server
 
@@ -174,7 +190,7 @@ mcp = create_server()
 
 
 def main() -> None:
-    """CLI entrypoint"""
+    """CLI entrypoint (``uv run homelab-mcp``)."""
     settings = load_settings()
     server = create_server(settings=settings)
     if settings.mcp.transport == "streamable-http":
