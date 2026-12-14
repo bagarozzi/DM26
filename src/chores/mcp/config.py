@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -66,6 +67,16 @@ class SystemdPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     denied_units: tuple[str, ...] = ()
+
+
+class DockerInspectSection(StrEnum):
+    """Allowed non-secret sections returned by ``inspect_docker_container``."""
+
+    SUMMARY = "summary"
+    MOUNTS = "mounts"
+    NETWORK = "network"
+    RESOURCES = "resources"
+    HEALTH = "health"
 
 
 class DockerPolicy(BaseModel):
