@@ -22,3 +22,18 @@ This application addresses that gap through two operational modes backed by a st
     - `rag_db` : contains the RAG DB populated with the chunks from [`rag_src`](./knowledge/rag_src/)
 - `/data` : contains mock snapshots to test the Colab model, training and evaluation samples
 - `/notebooks` : Colab notebooks
+
+## Architecture
+The agent's is based off Qwen3-8B, a small local model without fine-tuning.
+The harness uses a two-phase design focused on cognitive offloading. In this way the model avoids making decisions and managing multiple tasks at the same time, focusing instead on generation and reasoning based on the facts provided.
+
+Dividing in phases we can route the model into making easier decisions so it can't allucinate or pollute the context:
+    1. Triage and context: loads the wiki index and the manifest into context; then understands the type of user query: wether it's troubleshooting or a direct question about docs.
+    2. Gather facts about the user query: the model thinks about an investigation plan
+    3. It starts investigating: executes MCP tool calls
+    4. Plans queries for the RAG DB: decides wether to query the indexed documentation inside the DB 
+    5. Post-evidence:
+        a. Retrives the queries from Milvus
+        b. Grades and filters the chunks
+        c. Passes to the next phase only the docs that are actually relevant
+    6. Combines local facts, the passed docs from CRAG and starts full-reasoning, producing the answer.
