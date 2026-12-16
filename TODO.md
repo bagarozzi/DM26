@@ -20,10 +20,24 @@ The priority is to develop first all the features for the university project, th
 - Understand how it will work in Colab vs. in production [DONE]
 
 ## Phase 1: Interfaces
-- Define MCP calls: as much as possible to let the agent troubleshoot
-- Define how the DB works: what goes in, how to re-index it and add stuff (maybe through MCP?)
-- Define how the Wiki works: in Colab vs. in prod, which skill to use??
-- Understand the harness and how to link everything in Colab
+- Define MCP calls: as much as possible to let the agent troubleshoot [DONE]
+- Understand the harness and how to link everything in Colab [DONE]
 - Understand Python uv projects [DONE]
 
-## Phase 2: 
+### RAG
+Relevant files: config/rag_sources.yaml, fetch_docs.py, preprocess.py, rag_indexer.py, rag_retriever.py
+
+Modules:
+1. Retrieval stack: BAAI/bge-base-en-v1.5 + Milvus Lite native BM25 (RRF) + optional cross-encoder/ms-marco-MiniLM-L-6-v2 reranker.
+2. Docs to index: docker/docs, prometheus/prometheus, openzfs/openzfs-docs, canonical/ubuntu-server-documentation
+3. Git tracking: nothing gets tracked apart from: rag_sources.yaml and source code.
+
+### Wiki
+Define how the Wiki works: in Colab vs. in prod, which skill to use??
+
+## Phase 2: Testing
+- Run the MCP server in the homelab, wire it up to the Docker socket and test the tool calls both locally and over HTTP
+- Write server's documentation so that the first Wiki can be formed
+
+
+## Phase 3: Notebooks
